@@ -2,6 +2,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // 1. Proxy thumbnail headshot Roblox (dengan cache 1 jam)
     if (request.method === "GET" && url.pathname === "/v1/users/avatar-headshot") {
       const userIds = url.searchParams.get("userIds");
       if (!userIds || !/^\d+(,\d+)*$/.test(userIds)) {
@@ -37,17 +38,28 @@ export default {
       return res;
     }
 
-    if (request.method === "POST" && url.pathname === "/webhook") {
+    // 2. Relay webhook Discord (Feedback & Donasi)
+    if (
+      request.method === "POST" &&
+      (url.pathname === "/webhook" || url.pathname === "/webhook/donation")
+    ) {
       const auth = request.headers.get("x-proxy-key");
       if (env.PROXY_KEY && auth !== env.PROXY_KEY) {
         return new Response("Unauthorized", { status: 401 });
       }
-      if (!env.DISCORD_WEBHOOK_URL) {
+
+      const isDonation =
+        url.pathname === "/webhook/donation" || url.searchParams.get("type") === "donation";
+      const targetWebhook = isDonation
+        ? env.DONATION_WEBHOOK_URL || env.DISCORD_WEBHOOK_URL
+        : env.DISCORD_WEBHOOK_URL;
+
+      if (!targetWebhook) {
         return new Response("Missing webhook secret", { status: 500 });
       }
 
       const payload = await request.text();
-      const discordRes = await fetch(env.DISCORD_WEBHOOK_URL, {
+      const discordRes = await fetch(targetWebhook, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: payload,
